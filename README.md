@@ -42,10 +42,10 @@ $0.042 per 1 juta token input (output gratis). ±500 token per prompt ≈ $0.000
 ## Install dari GitHub
 Di prompt Claude Code:
 ```
-/plugin install jev-router --marketplace <username>/claude-jev-router
+/plugin install jev-router --marketplace sutan13/claude-jev-router
 ```
 Dari shell:
 ```
-claude plugin install jev-router --marketplace <username>/claude-jev-router
+claude plugin install jev-router --marketplace sutan13/claude-jev-router
 ```
 Lalu set API key TypeSafe di `~/.claude/settings.json`: `"env": { "TYPESAFE_API_KEY": "..." }`.
