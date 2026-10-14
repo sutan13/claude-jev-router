@@ -1,0 +1,14 @@
+{
+  "name": "jev-local",
+  "description": "Local plugins: jev-router (TypeSafe Jev model/effort router)",
+  "owner": {
+    "name": "Sutan Faizal Lubis"
+  },
+  "plugins": [
+    {
+      "name": "jev-router",
+      "source": "./",
+      "description": "Routes each prompt to the cheapest Claude model and effort level that fits, decided by TypeSafe Jev"
+    }
+  ]
+}
