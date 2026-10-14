@@ -49,3 +49,6 @@ Dari shell:
 claude plugin install jev-router --marketplace sutan13/claude-jev-router
 ```
 Lalu set API key TypeSafe di `~/.claude/settings.json`: `"env": { "TYPESAFE_API_KEY": "..." }`.
+
+## Lisensi
+MIT — lihat [LICENSE](LICENSE).

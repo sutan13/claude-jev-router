@@ -5,6 +5,8 @@
   "author": {
     "name": "Sutan Faizal Lubis"
   },
+  "license": "MIT",
+  "repository": "https://github.com/sutan13/claude-jev-router",
   "types": "./types/index.d.ts",
   "userConfig": {
     "apiKey": {
