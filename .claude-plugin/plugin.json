@@ -1,6 +1,6 @@
 {
   "name": "jev-router",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "description": "Routes each prompt to the cheapest Claude model and effort level that fits, decided by TypeSafe Jev",
   "author": {
     "name": "Sutan Faizal Lubis"
@@ -68,8 +68,26 @@
     "cacheGuardMessages": {
       "type": "number",
       "title": "Cache guard (messages)",
-      "description": "Past this many messages, do not downgrade to a cheaper model, since switching discards the prompt cache",
+      "description": "Fallback only: when the conversation's size is not known yet (the first request after a reload), do not downgrade past this many messages",
       "default": 40
+    },
+    "switchHorizon": {
+      "type": "number",
+      "title": "Switch horizon (requests)",
+      "description": "A cheaper model mid-conversation must rewrite the prompt cache; allow the downgrade only if the savings repay that within this many requests",
+      "default": 10
+    },
+    "cacheTtlMinutes": {
+      "type": "number",
+      "title": "Prompt cache TTL (minutes)",
+      "description": "How long the prompt cache lives (Claude Code uses 60 or 5). Past it the cache is cold and switching models costs nothing extra",
+      "default": 60
+    },
+    "jevTimeoutMs": {
+      "type": "number",
+      "title": "Jev timeout (ms)",
+      "description": "Give up on TypeSafe after this long and keep the current model",
+      "default": 3000
     },
     "jevModel": {
       "type": "string",
@@ -98,7 +116,7 @@
     "fableModel": {
       "type": "string",
       "title": "Fable model id",
-      "default": "claude-fable-5-1",
+      "default": "claude-fable-5-2",
       "description": "Claude model id used for the frontier tier (only when Allow Fable is on)"
     }
   }

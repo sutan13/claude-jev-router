@@ -23,6 +23,21 @@ export type JevModelStats = {
   output: number
 }
 
+/** What the main loop last ran on, and how big its conversation was then. */
+export type JevRun = {
+  model: string
+  effort?: JevEffort
+  /** The session's own model as the engine named it, before the router changed it. */
+  sessionModel: string
+  /** Prompt plus answer tokens of the last request. */
+  contextTokens: number
+  /** Running average of output tokens per request. */
+  output: number
+  messageCount: number
+  /** When the last request ended, ms since the epoch. */
+  at: number
+}
+
 export type JevTierCount = { haiku: number; sonnet: number; opus: number; fable: number }
 
 declare module 'claude-code' {
@@ -31,6 +46,7 @@ declare module 'claude-code' {
       mode: JevMode | null
       pin: JevPin | null
       last: JevDecision | null
+      run: JevRun | null
       tierCounts: JevTierCount
       stats: { [model: string]: JevModelStats }
     }

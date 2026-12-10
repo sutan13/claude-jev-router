@@ -8,16 +8,25 @@ yang paling murah tapi masih cukup untuk setiap prompt.
    dengan 3 pertanyaan: `tier` (choice: haiku/sonnet/opus[/fable]), `effort` (score 5 level), `continuation` (noul).
 2. Tier dipilih dengan *risk tolerance*: tier termurah yang peluang "butuh tier lebih kuat"-nya ≤ `riskTolerance`.
 3. Effort = skor Jev dibulatkan, dibatasi `minEffort`..`maxEffort` (default maks `high` untuk hemat).
-4. Prompt lanjutan ("ok", "lanjut") memakai keputusan sebelumnya supaya prompt cache tidak hilang.
-5. Cache guard: pada percakapan panjang (> `cacheGuardMessages` pesan) plugin tidak turun ke model lebih murah,
-   karena ganti model membuang prompt cache dan biasanya malah lebih mahal.
-6. Subagent tidak diubah. Bila Jev gagal / tidak ada API key, model sesi dipakai seperti biasa.
+4. Prompt lanjutan memakai keputusan sebelumnya supaya prompt cache tidak hilang. Prompt yang isinya hanya kata
+   konfirmasi ("ok", "okey push", "lanjut aja", "sip", "gas") langsung dibawa tanpa memanggil Jev.
+5. Hanya prompt yang kamu ketik sendiri (terminal, Remote Control, SDK) yang di-route. Notifikasi background task,
+   pesan agent lain (herdr `<hc from=…>`, peer), dan tugas terjadwal tetap memakai model yang sedang jalan.
+6. Cache guard: turun ke model lebih murah di tengah percakapan berarti menulis ulang seluruh prompt cache.
+   Plugin menghitung ongkos itu dari ukuran konteks request terakhir dan harga tiap model, dan hanya mengizinkan
+   turun kalau penghematannya balik modal dalam `switchHorizon` request (default 10). Kalau sudah idle lebih lama
+   dari `cacheTtlMinutes` (default 60), cache sudah dingin dan pindah model selalu boleh. Contoh di konteks ±220k:
+   opus → haiku boleh, opus → sonnet ditahan.
+7. Bila Jev gagal, timeout (`jevTimeoutMs`, default 3000) atau tidak ada API key, model yang sedang jalan
+   dipertahankan (kecuali kamu baru ganti lewat `/model`). Turn dari slash command/skill tidak pernah turun di bawah model sesi. Subagent tidak diubah.
+8. Sebelum dikirim ke TypeSafe, blok `<pasted_content>` dan teks yang mirip kredensial (API key, token, Bearer,
+   password=…, private key) diganti `[secret]` / `[pasted content]`.
 
 ## Status line (otomatis)
 Begitu Claude Code dibuka, status line menampilkan misalnya:
 `jev ● auto │ sonnet·medium 97% │ H3 S2 O1 │ 412k tok`
 (mode │ keputusan terakhir + keyakinan Jev │ jumlah keputusan haiku/sonnet/opus │ total token sesi).
-`jev ⚠ no API key` berarti key belum terbaca; `kept opus: cache` berarti cache guard menahan model.
+`jev ⚠ no API key` berarti key belum terbaca; `kept opus: cache` berarti cache guard menahan model, `jev timeout` berarti TypeSafe terlalu lama.
 
 ## Instalasi global
 Folder ini adalah marketplace lokal `jev-local`, terpasang di user scope (aktif di folder mana pun):
