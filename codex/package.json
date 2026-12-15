@@ -1,0 +1,26 @@
+{
+  "name": "jev-codex",
+  "version": "0.1.0",
+  "description": "Runs OpenAI Codex with TypeSafe Jev picking the cheapest model and reasoning effort that fits each prompt",
+  "type": "module",
+  "bin": {
+    "jev-codex": "bin/jev-codex.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sutan13/claude-jev-router",
+    "directory": "codex"
+  }
+}
