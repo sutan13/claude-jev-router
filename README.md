@@ -59,5 +59,11 @@ claude plugin install jev-router --marketplace sutan13/claude-jev-router
 ```
 Lalu set API key TypeSafe di `~/.claude/settings.json`: `"env": { "TYPESAFE_API_KEY": "..." }`.
 
+## Versi Codex
+
+Untuk OpenAI Codex ada `jev-codex` di folder [`codex/`](codex/README.md): program terminal yang menjalankan Codex
+dengan model (`gpt-6-luna` / `gpt-6.2-sol` / `gpt-6.3-astra`) dan effort pilihan Jev untuk setiap prompt.
+Hook Codex tidak bisa mengganti model, jadi versi ini membungkus Codex, bukan plugin.
+
 ## Lisensi
 MIT — lihat [LICENSE](LICENSE).

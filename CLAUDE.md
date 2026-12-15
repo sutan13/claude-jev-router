@@ -22,9 +22,20 @@ Penjelasan cara kerja lengkap ada di `README.md`.
 - `types/index.d.ts` → tipe bersama (`JevDecision`, `JevTier`, dll.)
 - `.claude-plugin/plugin.json` → manifest + `userConfig` (opsi plugin); `.claude-plugin/marketplace.json` → marketplace `jev-local`
 
+## jev-codex (folder `codex/`)
+
+Program terminal terpisah untuk OpenAI Codex (Node.js ≥ 18.17, JavaScript ESM dengan `// @ts-check`, tanpa dependency).
+Hook Codex tidak bisa mengganti model, jadi ia menjalankan `codex exec --json ... resume <sesi> -` per giliran.
+
+- Test: `cd codex && npm test` (`node:test`, Codex palsu di `test/fixtures/fake-codex.mjs`, Jev palsu; tanpa network)
+- `src/router.mjs`: logika murni (port dari `hooks/router.ts` dengan tier luna/sol/astra) — perubahan logika routing
+  di salah satu versi sebaiknya disamakan di versi lainnya
+- `src/session.mjs`: state per sesi (mode, pin, cache guard, statistik); `src/codex.mjs`: menjalankan Codex dan
+  menampilkan event JSONL; `src/config.mjs`: flag, env, file config; `bin/jev-codex.mjs`: loop terminal
+
 ## Aturan
 
-- Setiap perubahan perilaku harus ada test-nya di `hooks/router.test.ts`, dan `claude plugin test .` harus lulus.
+- Setiap perubahan perilaku harus ada test-nya: `hooks/router.test.ts` (`claude plugin test .`) atau `codex/test/` (`npm test`), dan semuanya harus lulus.
 - Logika baru taruh di `router.ts` (fungsi murni, mudah dites); `register.ts` hanya untuk wiring.
 - Jangan pernah mengirim kredensial atau isi `<pasted_content>` ke TypeSafe: semua teks lewat `redact()` dulu.
 - Kalau Jev gagal/timeout/tidak ada key, model yang sedang jalan harus dipertahankan.
