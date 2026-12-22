@@ -1,7 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { Engine } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { decide, isAcknowledgement, pickEffort, pickTier, redact, switchPaysOff } from './router'
+import type { JevTurnLog } from '../types'
+import { decide, expiredKeys, isAcknowledgement, pickEffort, pickTier, redact, report, requestCost, switchPaysOff } from './router'
 
 const CFG = { tiers: ['haiku', 'sonnet', 'opus'] as const, riskTolerance: 0.25, minEffort: 'low', maxEffort: 'high' } as const
 
@@ -45,7 +47,7 @@ function engineBottom(
   mock.clock(on, { now: 1_800_000_000_000 })
   on('ui.log', async () => ({ value: undefined }))
   on('http.fetch', async (_$, e) => {
-    seen.bodies.push(e.init?.body ?? '')
+    seen.bodies.push(typeof e.init?.body === 'string' ? e.init.body : '')
     return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify(JEV_ANSWER) } }
   })
   on('session.messages', async () => ({ value: [] }))
@@ -268,4 +270,137 @@ test('a slash command turn does not inherit a cheaper routed model', async ($, o
   await drain($.turn.step({ turnId: 'c2', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 7 }))
 
   expect(seen.models).toEqual(['claude-haiku-5-5', 'claude-opus-5-6'])
+})
+
+test('requestCost does not credit the router for a cache rewrite its own switch caused', () => {
+  const tokens = { input: 0, cacheRead: 0, cacheWrite: 100_000, output: 0, cacheTtlMs: 3_600_000 }
+  const stayed = requestCost({ ...tokens, model: 'claude-sonnet-5-6', switchedContext: 0 })
+  const switched = requestCost({ ...tokens, model: 'claude-sonnet-5-6', switchedContext: 100_000 })
+  expect(stayed).toEqual({ cost: 0.4, opusCost: 0.8 })
+  expect(switched).toEqual({ cost: 0.4, opusCost: 0.02 })
+  expect(requestCost({ ...tokens, model: 'some-other-model', switchedContext: 0 })).toBe(null)
+})
+
+test('expiredKeys picks turn logs older than 90 days and nothing else', () => {
+  const now = Date.parse('2026-12-22T10:00:00Z')
+  expect(expiredKeys(['turns:2026-09-23', 'turns:2026-09-24', 'turns:2026-12-22', 'other'], now)).toEqual(['turns:2026-09-23'])
+})
+
+const LOGGED: JevTurnLog = {
+  id: 'x',
+  at: 0,
+  model: 'claude-haiku-5-5',
+  source: 'jev',
+  reason: 'answer',
+  tokens: { steps: 1, input: 1, cacheRead: 0, cacheWrite: 0, output: 1 },
+  cost: 1,
+  opusCost: 4,
+}
+
+test('report advises a lower risk only on enough bad ratings of routed turns', () => {
+  const bad = Array.from({ length: 5 }, () => ({ ...LOGGED, rating: 'bad' as const }))
+  expect(report(bad, 7, 0.25)).toContain('lower riskTolerance (now 0.25)')
+  expect(report(bad, 7, 0.25)).toContain('saved ~$15.00 (75%)')
+  expect(report(bad.slice(1), 7, 0.25)).toContain('4 of 5 needed')
+  expect(report(bad.map(t => ({ ...t, source: 'pin' as const })), 7, 0.25)).toContain('0 of 5 needed')
+  expect(report([], 7, 0.25)).toContain('no turns logged yet')
+  expect(report([{ ...LOGGED, cost: 6 }], 1, 0.25)).toContain('extra ~$2.00 (50%)')
+})
+
+/** A store in memory that records its writes; the first `refusals` of them lose their race. */
+function recordingStore(on: On, entries: Record<string, unknown> = {}, refusals = 0) {
+  const held = new Map(Object.entries(entries))
+  const seen = { writes: [] as string[], deleted: [] as string[] }
+  let version = 1
+  on('store.keys', async () => ({ value: [...held.keys()] }))
+  on('store.get', async (_$, e) => ({ value: held.get(e.key), version: held.has(e.key) ? version : 0 }))
+  on('store.set', async (_$, e) => {
+    if (refusals-- > 0) return { value: { isSet: false, version } }
+    if (e.ifVersion !== (held.has(e.key) ? version : 0)) return { value: { isSet: false, version } }
+    seen.writes.push(JSON.stringify(e.value))
+    held.set(e.key, JSON.parse(JSON.stringify(e.value)))
+    return { value: { isSet: true, version: ++version } }
+  })
+  on('store.delete', async (_$, e) => {
+    seen.deleted.push(e.key)
+    held.delete(e.key)
+    return { value: undefined }
+  })
+  return seen
+}
+
+async function jev($: Engine, args: string): Promise<string> {
+  const result = await $.command.run({
+    command: 'jev',
+    args,
+    origin: { kind: 'composer' },
+    presentation: { isFullscreen: false, columns: 120 },
+  })
+  return result.text ?? ''
+}
+
+async function runTurn($: Engine, turnId: string, text: string, messageCount: number) {
+  await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+  await drain($.turn.step({ turnId, index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount }))
+  await $.turn.complete({ turnId, answer: 'secret answer', durationMs: 5, isAborted: false, reason: 'answer' })
+}
+
+test('turns are logged, rated and reported, without any prompt or answer text', async ($, on) => {
+  const seen = { models: [] as string[], efforts: [] as unknown[], bodies: [] as string[] }
+  engineBottom(on, seen)
+  const { writes, deleted } = recordingStore(on, { 'turns:2020-01-01': [LOGGED] })
+  on('turn.complete', async (_$, e) => ({ text: e.answer }))
+
+  expect(await jev($, 'good')).toContain('no routed turn to rate')
+  await runTurn($, 'r1', 'rename the secretprompt variable', 1)
+  expect(await jev($, 'bad')).toContain('rated bad (claude-haiku-5-5 · low)')
+  await jev($, 'good')
+  await jev($, 'pin opus')
+  await runTurn($, 'r2', 'another secretprompt', 5)
+
+  const text = await jev($, 'report')
+  expect(text).toContain('last 7 days: 2 turns')
+  expect(text).toContain('claude-haiku-5-5: 1 turns')
+  expect(text).toContain('jev 1, carry 0, pin 1, kept as is 0')
+  expect(text).toContain("router's choice good 1, bad 0 (0% bad); pinned not rated")
+  expect(await jev($, 'report 0')).toContain('Usage')
+  expect(deleted).toEqual(['turns:2020-01-01'])
+  expect(writes.length).toBe(4)
+  expect(writes.join('')).not.toContain('secret')
+})
+
+test('a write that lost a race against another session is made again', async ($, on) => {
+  const seen = { models: [] as string[], efforts: [] as unknown[], bodies: [] as string[] }
+  engineBottom(on, seen)
+  const { writes } = recordingStore(on, {}, 1)
+  on('turn.complete', async (_$, e) => ({ text: e.answer }))
+
+  await runTurn($, 'w1', 'rename foo', 1)
+  expect(await jev($, 'report')).toContain('1 turns')
+  expect(writes.length).toBe(1)
+})
+
+test('a store that fails leaves the turn alone', async ($, on) => {
+  const seen = { models: [] as string[], efforts: [] as unknown[], bodies: [] as string[] }
+  engineBottom(on, seen)
+  on('store.keys', async () => {
+    throw new Error('locked')
+  })
+  on('turn.complete', async (_$, e) => ({ text: e.answer }))
+
+  await $.prompt.submit({ text: 'rename foo', wait: false, origin: { kind: 'composer' } })
+  await drain($.turn.step({ turnId: 'f1', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 1 }))
+  const done = await $.turn.complete({ turnId: 'f1', answer: 'ok', durationMs: 5, isAborted: false, reason: 'answer' })
+  expect(done.text).toBe('ok')
+})
+
+test("a turn on the session's own model is not logged as the router's saving", async ($, on) => {
+  const seen = { models: [] as string[], efforts: [] as unknown[], bodies: [] as string[] }
+  engineBottom(on, seen)
+  const { writes } = recordingStore(on)
+  on('turn.complete', async (_$, e) => ({ text: e.answer }))
+
+  await drain($.turn.step({ turnId: 'o1', index: 0, model: 'claude-haiku-5-5', effort: 'high', messageCount: 1 }))
+  await $.turn.complete({ turnId: 'o1', answer: 'ok', durationMs: 5, isAborted: false, reason: 'answer' })
+  expect(writes).toEqual([])
 })

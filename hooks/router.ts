@@ -1,4 +1,4 @@
-import type { JevDecision, JevEffort, JevTier } from '../types'
+import type { JevDecision, JevEffort, JevTier, JevTurnLog } from '../types'
 
 export const JEV_URL = 'https://api.typesafe.ai/v1/systemone'
 
@@ -214,4 +214,117 @@ export function switchPaysOff(input: SwitchInput): boolean {
 export function describe(decision: JevDecision): string {
   const why = decision.source === 'jev' ? `${Math.round(decision.confidence * 100)}%` : decision.source
   return `jev → ${decision.tier} · ${decision.effort} (${why})${decision.note ? ` ${decision.note}` : ''}`
+}
+
+export type RequestCostInput = {
+  model: string
+  input: number
+  cacheRead: number
+  cacheWrite: number
+  output: number
+  /** Tokens the previous request left in the cache of another model; 0 when the model did not change. */
+  switchedContext: number
+  cacheTtlMs: number
+}
+
+/**
+ * What one request cost, and what it would have cost had the conversation always run on Opus:
+ * there, the context a model switch had to write again is a cache read. Null for a model
+ * without a known price.
+ */
+export function requestCost(input: RequestCostInput): { cost: number; opusCost: number } | null {
+  const context = input.input + input.cacheRead + input.cacheWrite
+  const price = priceOf(input.model, context)
+  if (!price) return null
+  const writeFactor = input.cacheTtlMs > 5 * 60_000 ? 2 : 1.25
+  const total = (p: TierPrice, cacheRead: number, cacheWrite: number) =>
+    (p.input * input.input +
+      p.cacheRead * cacheRead +
+      p.input * writeFactor * cacheWrite +
+      p.output * input.output) /
+    1_000_000
+  const rewritten = Math.min(input.cacheWrite, Math.max(0, input.switchedContext - input.cacheRead))
+  return {
+    cost: total(price, input.cacheRead, input.cacheWrite),
+    opusCost: total(PRICES.opus, input.cacheRead + rewritten, input.cacheWrite - rewritten),
+  }
+}
+
+/** Days the turn log is kept. */
+export const LOG_DAYS = 90
+const DAY_MS = 86_400_000
+const LOG_PREFIX = 'turns:'
+
+export const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10)
+export const logKey = (day: string) => `${LOG_PREFIX}${day}`
+
+/** The store keys of the last `days` days, today included, oldest first. */
+export function logKeys(now: number, days: number): string[] {
+  return Array.from({ length: days }, (_, i) => logKey(dayOf(now - (days - 1 - i) * DAY_MS)))
+}
+
+/** The turn-log keys older than LOG_DAYS. */
+export function expiredKeys(keys: readonly string[], now: number): string[] {
+  const oldest = logKeys(now, LOG_DAYS)[0] ?? ''
+  return keys.filter(key => key.startsWith(LOG_PREFIX) && key < oldest)
+}
+
+const usd = (n: number) => `$${n < 1 ? n.toFixed(3) : n.toFixed(2)}`
+
+function ratingText(turns: readonly JevTurnLog[]): string {
+  const good = turns.filter(t => t.rating === 'good').length
+  const bad = turns.filter(t => t.rating === 'bad').length
+  if (good + bad === 0) return 'not rated'
+  return `good ${good}, bad ${bad} (${Math.round((bad / (good + bad)) * 100)}% bad)`
+}
+
+// Fewer ratings than this say too little to advise on.
+const MIN_RATED = 5
+
+function advice(turns: readonly JevTurnLog[], riskTolerance: number): string {
+  // Only what the router chose: a pinned turn says nothing about its settings.
+  const routed = turns.filter(t => t.rating && (t.source === 'jev' || t.source === 'carry'))
+  if (routed.length < MIN_RATED) {
+    return `advice: rate more answers with /jev good or /jev bad (${routed.length} of ${MIN_RATED} needed)`
+  }
+  const cheap = routed.filter(t => tierRank(t.model) < tierRank('opus'))
+  const bad = cheap.filter(t => t.rating === 'bad').length
+  if (cheap.length >= MIN_RATED && bad / cheap.length >= 0.3) {
+    return `advice: the cheaper models disappoint often; lower riskTolerance (now ${riskTolerance})`
+  }
+  return 'advice: ratings show no reason to change the settings'
+}
+
+/** The text of `/jev report`. */
+export function report(turns: readonly JevTurnLog[], days: number, riskTolerance: number): string {
+  const period = `last ${days} day${days === 1 ? '' : 's'}`
+  if (turns.length === 0) return `jev report, ${period}: no turns logged yet`
+
+  const sum = (list: readonly JevTurnLog[], pick: (t: JevTurnLog) => number) => list.reduce((n, t) => n + pick(t), 0)
+  const cost = sum(turns, t => t.cost)
+  const opusCost = sum(turns, t => t.opusCost)
+  const saved = opusCost - cost
+  const share = opusCost > 0 ? ` (${Math.round((Math.abs(saved) / opusCost) * 100)}%)` : ''
+  const count = (source: JevTurnLog['source']) => turns.filter(t => t.source === source).length
+  const unfinished = turns.filter(t => t.reason !== 'answer').length
+
+  const lines = [
+    `jev report, ${period}: ${turns.length} turns${unfinished ? `, ${unfinished} interrupted or failed` : ''}`,
+    `cost: ~${usd(cost)}, always Opus ~${usd(opusCost)}, ${saved >= 0 ? 'saved' : 'extra'} ~${usd(Math.abs(saved))}${share}`,
+    'by model:',
+  ]
+  for (const model of [...new Set(turns.map(t => t.model))].sort((a, b) => tierRank(a) - tierRank(b))) {
+    const own = turns.filter(t => t.model === model)
+    lines.push(`  ${model}: ${own.length} turns, ~${usd(sum(own, t => t.cost))}, ${ratingText(own)}`)
+  }
+  const kept = turns.filter(t => t.isKept).length
+  lines.push(
+    `decided by: jev ${count('jev')}, carry ${count('carry')}, pin ${count('pin')}, kept as is ${count('keep')}` +
+      `${kept ? `; held by the cache guard ${kept}` : ''}`,
+    `ratings: router's choice ${ratingText(turns.filter(t => t.source === 'jev' || t.source === 'carry'))}` +
+      `; pinned ${ratingText(turns.filter(t => t.source === 'pin'))}`,
+    advice(turns, riskTolerance),
+    'Estimate at API prices with equal token counts; main conversation only, no subagents.',
+  )
+  return lines.join('\n')
 }
