@@ -1,6 +1,6 @@
 {
   "name": "jev-router",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Routes each prompt to the cheapest Claude model and effort level that fits, decided by TypeSafe Jev",
   "author": {
     "name": "Sutan Faizal Lubis"
@@ -104,13 +104,13 @@
     "sonnetModel": {
       "type": "string",
       "title": "Sonnet model id",
-      "default": "claude-sonnet-5-5",
+      "default": "claude-sonnet-5-6",
       "description": "Claude model id used for the standard tier"
     },
     "opusModel": {
       "type": "string",
       "title": "Opus model id",
-      "default": "claude-opus-5-5",
+      "default": "claude-opus-5-6",
       "description": "Claude model id used for the hard tier"
     },
     "fableModel": {
