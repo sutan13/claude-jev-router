@@ -135,8 +135,8 @@ async function askJev($: EngineInterface, s: Settings, prompt: string): Promise<
 export const register: Register = (on, options) => {
   const models: Record<JevTier, string> = {
     haiku: str(options.haikuModel, 'claude-haiku-5-5'),
-    sonnet: str(options.sonnetModel, 'claude-sonnet-5-5'),
-    opus: str(options.opusModel, 'claude-opus-5-5'),
+    sonnet: str(options.sonnetModel, 'claude-sonnet-5-6'),
+    opus: str(options.opusModel, 'claude-opus-5-6'),
     fable: str(options.fableModel, 'claude-fable-5-2'),
   }
   const cfg: RouteConfig = {

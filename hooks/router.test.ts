@@ -86,8 +86,8 @@ test('a simple prompt is routed to haiku with low effort', async ($, on) => {
   engineBottom(on, seen)
 
   await $.prompt.submit({ text: 'rename foo to bar in utils.ts', wait: false, origin: { kind: 'composer' } })
-  await drain($.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 1 }))
-  await drain($.turn.step({ turnId: 't1', index: 1, model: 'claude-opus-5-5', effort: 'high', messageCount: 3 }))
+  await drain($.turn.step({ turnId: 't1', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 1 }))
+  await drain($.turn.step({ turnId: 't1', index: 1, model: 'claude-opus-5-6', effort: 'high', messageCount: 3 }))
 
   expect(seen.models).toEqual(['claude-haiku-5-5', 'claude-haiku-5-5'])
   expect(seen.efforts).toEqual(['low', 'low'])
@@ -99,9 +99,9 @@ test('the cache guard keeps the expensive model in a long conversation', async (
   engineBottom(on, seen)
 
   await $.prompt.submit({ text: 'what does this function return?', wait: false, origin: { kind: 'composer' } })
-  await drain($.turn.step({ turnId: 't2', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 120 }))
+  await drain($.turn.step({ turnId: 't2', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 120 }))
 
-  expect(seen.models).toEqual(['claude-opus-5-5'])
+  expect(seen.models).toEqual(['claude-opus-5-6'])
 })
 
 test('off mode leaves the model alone and never calls Jev', async ($, on) => {
@@ -110,10 +110,10 @@ test('off mode leaves the model alone and never calls Jev', async ($, on) => {
 
   await $.command.run({ command: 'jev', args: 'off', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
   await $.prompt.submit({ text: 'refactor the whole auth module', wait: false, origin: { kind: 'composer' } })
-  await drain($.turn.step({ turnId: 't3', index: 0, model: 'claude-sonnet-5-5', effort: 'medium', messageCount: 1 }))
+  await drain($.turn.step({ turnId: 't3', index: 0, model: 'claude-sonnet-5-6', effort: 'medium', messageCount: 1 }))
 
   expect(seen.bodies).toEqual([])
-  expect(seen.models).toEqual(['claude-sonnet-5-5'])
+  expect(seen.models).toEqual(['claude-sonnet-5-6'])
 })
 
 test('the status line shows the decision and tallies without running /jev', async ($, on) => {
@@ -153,14 +153,14 @@ test('redact strips pasted blocks and credentials', () => {
 test('switchPaysOff weighs the cache rewrite against the savings', () => {
   const base = { contextTokens: 220_000, idleMs: 60_000, outputPerRequest: 1_100, horizon: 10, cacheTtlMs: 3_600_000 }
   // Haiku is cheap enough to repay its rewrite within a few requests; Sonnet is not.
-  expect(switchPaysOff({ ...base, from: 'claude-opus-5-5', to: 'claude-haiku-5-5' })).toBe(true)
-  expect(switchPaysOff({ ...base, from: 'claude-opus-5-5', to: 'claude-sonnet-5-5' })).toBe(false)
+  expect(switchPaysOff({ ...base, from: 'claude-opus-5-6', to: 'claude-haiku-5-5' })).toBe(true)
+  expect(switchPaysOff({ ...base, from: 'claude-opus-5-6', to: 'claude-sonnet-5-6' })).toBe(false)
   // A cold cache has to be rewritten anyway.
-  expect(switchPaysOff({ ...base, idleMs: 2 * 3_600_000, from: 'claude-opus-5-5', to: 'claude-sonnet-5-5' })).toBe(true)
+  expect(switchPaysOff({ ...base, idleMs: 2 * 3_600_000, from: 'claude-opus-5-6', to: 'claude-sonnet-5-6' })).toBe(true)
   // A small conversation is cheap to move.
-  expect(switchPaysOff({ ...base, contextTokens: 20_000, from: 'claude-opus-5-5', to: 'claude-sonnet-5-5' })).toBe(true)
+  expect(switchPaysOff({ ...base, contextTokens: 20_000, from: 'claude-opus-5-6', to: 'claude-sonnet-5-6' })).toBe(true)
   // Moving up is never blocked.
-  expect(switchPaysOff({ ...base, from: 'claude-haiku-5-5', to: 'claude-opus-5-5' })).toBe(true)
+  expect(switchPaysOff({ ...base, from: 'claude-haiku-5-5', to: 'claude-opus-5-6' })).toBe(true)
 })
 
 test('a task notification keeps the model in use and never calls Jev', async ($, on) => {
@@ -169,12 +169,12 @@ test('a task notification keeps the model in use and never calls Jev', async ($,
 
   await $.command.run({ command: 'jev', args: 'pin sonnet medium', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
   await $.prompt.submit({ text: 'fix the login bug', wait: false, origin: { kind: 'composer' } })
-  await drain($.turn.step({ turnId: 'n1', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 5 }))
+  await drain($.turn.step({ turnId: 'n1', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 5 }))
   await $.prompt.submit({ text: '<task-notification>done</task-notification>', wait: false, origin: { kind: 'task-notification' } })
-  await drain($.turn.step({ turnId: 'n2', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 9 }))
+  await drain($.turn.step({ turnId: 'n2', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 9 }))
 
   expect(seen.bodies).toEqual([])
-  expect(seen.models).toEqual(['claude-sonnet-5-5', 'claude-sonnet-5-5'])
+  expect(seen.models).toEqual(['claude-sonnet-5-6', 'claude-sonnet-5-6'])
 })
 
 test('an acknowledgement carries the last decision without calling Jev', async ($, on) => {
@@ -182,9 +182,9 @@ test('an acknowledgement carries the last decision without calling Jev', async (
   engineBottom(on, seen)
 
   await $.prompt.submit({ text: 'rename foo to bar in utils.ts', wait: false, origin: { kind: 'composer' } })
-  await drain($.turn.step({ turnId: 'a1', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 1 }))
+  await drain($.turn.step({ turnId: 'a1', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 1 }))
   await $.prompt.submit({ text: 'okey push', wait: false, origin: { kind: 'composer' } })
-  await drain($.turn.step({ turnId: 'a2', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 5 }))
+  await drain($.turn.step({ turnId: 'a2', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 5 }))
 
   expect(seen.bodies.length).toBe(1)
   expect(seen.models).toEqual(['claude-haiku-5-5', 'claude-haiku-5-5'])
@@ -196,15 +196,15 @@ test('the guard keeps opus over a large warm cache but lets haiku in', async ($,
 
   await $.command.run({ command: 'jev', args: 'pin opus high', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
   await $.prompt.submit({ text: 'design the sync engine', wait: false, origin: { kind: 'composer' } })
-  await drain($.turn.step({ turnId: 'g1', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 60 }))
+  await drain($.turn.step({ turnId: 'g1', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 60 }))
   await $.command.run({ command: 'jev', args: 'pin sonnet', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
   await $.prompt.submit({ text: 'explain this function', wait: false, origin: { kind: 'composer' } })
-  await drain($.turn.step({ turnId: 'g2', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 64 }))
+  await drain($.turn.step({ turnId: 'g2', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 64 }))
   await $.command.run({ command: 'jev', args: 'pin haiku', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } })
   await $.prompt.submit({ text: 'what is 2 + 2', wait: false, origin: { kind: 'composer' } })
-  await drain($.turn.step({ turnId: 'g3', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 68 }))
+  await drain($.turn.step({ turnId: 'g3', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 68 }))
 
-  expect(seen.models).toEqual(['claude-opus-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'])
+  expect(seen.models).toEqual(['claude-opus-5-6', 'claude-opus-5-6', 'claude-haiku-5-5'])
 })
 
 test('the prompt sent to Jev has pasted content removed', async ($, on) => {
@@ -231,13 +231,13 @@ test('a slow Jev times out and the turn keeps the model in use', async ($, on) =
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
   })
 
-  await drain($.turn.step({ turnId: 's1', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 3 }))
+  await drain($.turn.step({ turnId: 's1', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 3 }))
   const submitted = $.prompt.submit({ text: 'rename foo to bar', wait: false, origin: { kind: 'composer' } })
   await clock.advance(3_500)
   await submitted
-  await drain($.turn.step({ turnId: 's2', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 7 }))
+  await drain($.turn.step({ turnId: 's2', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 7 }))
 
-  expect(seen.models).toEqual(['claude-opus-5-5', 'claude-opus-5-5'])
+  expect(seen.models).toEqual(['claude-opus-5-6', 'claude-opus-5-6'])
 })
 
 test('a herdr message typed into the composer keeps the model in use', async ($, on) => {
@@ -245,9 +245,9 @@ test('a herdr message typed into the composer keeps the model in use', async ($,
   engineBottom(on, seen)
 
   await $.prompt.submit({ text: 'refactor the payment module', wait: false, origin: { kind: 'composer' } })
-  await drain($.turn.step({ turnId: 'h1', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 3 }))
+  await drain($.turn.step({ turnId: 'h1', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 3 }))
   await $.prompt.submit({ text: '<hc from="t1b">Tugas read-only: ls saja</hc>', wait: false, origin: { kind: 'composer' } })
-  await drain($.turn.step({ turnId: 'h2', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 7 }))
+  await drain($.turn.step({ turnId: 'h2', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 7 }))
 
   expect(seen.bodies.length).toBe(1)
   expect(seen.models).toEqual(['claude-haiku-5-5', 'claude-haiku-5-5'])
@@ -258,14 +258,14 @@ test('a slash command turn does not inherit a cheaper routed model', async ($, o
   engineBottom(on, seen)
 
   await $.prompt.submit({ text: 'hallo', wait: false, origin: { kind: 'composer' } })
-  await drain($.turn.step({ turnId: 'c1', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 3 }))
+  await drain($.turn.step({ turnId: 'c1', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 3 }))
   await $.prompt.submit({
     text: '/code-review',
     command: { name: 'code-review', args: '' },
     wait: false,
     origin: { kind: 'composer' },
   })
-  await drain($.turn.step({ turnId: 'c2', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 7 }))
+  await drain($.turn.step({ turnId: 'c2', index: 0, model: 'claude-opus-5-6', effort: 'high', messageCount: 7 }))
 
-  expect(seen.models).toEqual(['claude-haiku-5-5', 'claude-opus-5-5'])
+  expect(seen.models).toEqual(['claude-haiku-5-5', 'claude-opus-5-6'])
 })
