@@ -17,7 +17,8 @@ Penjelasan cara kerja lengkap ada di `README.md`.
 
 - `hooks/hooks.json` → mendaftarkan module `hooks/register.ts`
 - `hooks/register.ts` → wiring ke Claude Code (`on(...)`, status line, perintah `/jev`, panggilan HTTP ke Jev)
-- `hooks/router.ts` → logika murni: `pickTier`, `pickEffort`, `decide`, `switchPaysOff`, `redact`, `isAcknowledgement`
+- `hooks/router.ts` → logika murni: `pickTier`, `pickEffort`, `decide`, `switchPaysOff`, `redact`, `isAcknowledgement`, `requestCost`, `report`
+- Catatan evaluasi: `$.store`, satu key per hari (`turns:YYYY-MM-DD`), berisi `JevTurnLog[]`; jangan pernah menyimpan teks prompt atau jawaban
 - `hooks/router.test.ts` → test (import dari `claude-code/testing`)
 - `types/index.d.ts` → tipe bersama (`JevDecision`, `JevTier`, dll.)
 - `.claude-plugin/plugin.json` → manifest + `userConfig` (opsi plugin); `.claude-plugin/marketplace.json` → marketplace `jev-local`

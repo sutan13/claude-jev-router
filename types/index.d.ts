@@ -38,6 +38,34 @@ export type JevRun = {
   at: number
 }
 
+/** One finished turn of the main loop whose model the router set, kept across sessions. Never holds prompt or answer text. */
+export type JevTurnLog = {
+  id: string
+  /** When the turn ended, ms since the epoch. */
+  at: number
+  /** The model the turn ran on. */
+  model: string
+  effort?: JevEffort
+  /** 'keep': no fresh decision (a notification, Jev unreachable), so the last routed model stayed. */
+  source: JevDecision['source'] | 'keep'
+  confidence?: number
+  /** The cache guard kept a more expensive model than the one decided on. */
+  isKept?: true
+  /** How the turn ended: 'answer', 'aborted', 'refusal' or 'error'. */
+  reason: string
+  tokens: JevModelStats
+  /** USD at API prices. */
+  cost: number
+  /** The same tokens on Opus, without the cache rewrites that switching models caused. */
+  opusCost: number
+  rating?: JevRating
+}
+
+export type JevRating = 'good' | 'bad'
+
+/** Where a logged turn is stored: its day (UTC, YYYY-MM-DD) and its id. */
+export type JevTurnRef = { day: string; id: string }
+
 export type JevTierCount = { haiku: number; sonnet: number; opus: number; fable: number }
 
 declare module 'claude-code' {
@@ -48,6 +76,7 @@ declare module 'claude-code' {
       last: JevDecision | null
       run: JevRun | null
       tierCounts: JevTierCount
+      lastTurn: JevTurnRef | null
       stats: { [model: string]: JevModelStats }
     }
   }

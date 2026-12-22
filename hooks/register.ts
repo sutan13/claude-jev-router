@@ -1,15 +1,31 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { JevDecision, JevEffort, JevMode, JevPin, JevRun, JevTier } from '../types'
+import type {
+  JevDecision,
+  JevEffort,
+  JevMode,
+  JevPin,
+  JevRating,
+  JevRun,
+  JevTier,
+  JevTurnLog,
+} from '../types'
 import {
   EFFORTS,
   JEV_URL,
+  LOG_DAYS,
   TIERS,
   buildRequest,
+  dayOf,
   decide,
   describe,
+  expiredKeys,
   isAcknowledgement,
+  logKey,
+  logKeys,
+  report,
+  requestCost,
   switchPaysOff,
   tierRank,
   type JevAnswers,
@@ -20,6 +36,7 @@ const modeAtom = atom({ plugin: 'jev-router', key: 'mode' } as const, null)
 const pinAtom = atom({ plugin: 'jev-router', key: 'pin' } as const, null)
 const lastAtom = atom({ plugin: 'jev-router', key: 'last' } as const, null)
 const runAtom = atom({ plugin: 'jev-router', key: 'run' } as const, null)
+const lastTurnAtom = atom({ plugin: 'jev-router', key: 'lastTurn' } as const, null)
 const countsAtom = atom({ plugin: 'jev-router', key: 'tierCounts' } as const, { haiku: 0, sonnet: 0, opus: 0, fable: 0 })
 const statsAtom = atom({ plugin: 'jev-router', key: 'stats' } as const, {})
 
@@ -93,6 +110,38 @@ async function refreshStatus($: EngineInterface, s: Settings): Promise<void> {
   $.ui.status(parts.join(' │ '))
 }
 
+/** Changes one day of the turn log. Sessions share it, so a write that lost a race is made again. */
+async function editDay($: EngineInterface, day: string, edit: (turns: JevTurnLog[]) => JevTurnLog[]): Promise<boolean> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const held = await $.store.get(logKey(day), { isVersioned: true })
+    const turns = Array.isArray(held.value) ? (held.value as JevTurnLog[]) : []
+    const { isSet } = await $.store.set(logKey(day), edit(turns), { ifVersion: held.version })
+    if (isSet) return true
+  }
+  return false
+}
+
+async function logTurn($: EngineInterface, turn: JevTurnLog): Promise<void> {
+  const day = dayOf(turn.at)
+  for (const key of expiredKeys(await $.store.keys(), turn.at)) await $.store.delete(key)
+  if (await editDay($, day, turns => [...turns, turn])) await update($, lastTurnAtom, () => ({ day, id: turn.id }))
+}
+
+async function rateLastTurn($: EngineInterface, rating: JevRating): Promise<string> {
+  const ref = await read($, lastTurnAtom)
+  if (!ref) return 'jev-router: no routed turn to rate in this session yet'
+  let rated: JevTurnLog | undefined
+  const isSaved = await editDay($, ref.day, turns =>
+    turns.map(turn => {
+      if (turn.id !== ref.id) return turn
+      rated = { ...turn, rating }
+      return rated
+    }),
+  )
+  if (!isSaved || !rated) return 'jev-router: could not save the rating, try again'
+  return `jev-router: last answer rated ${rating} (${rated.model}${rated.effort ? ` · ${rated.effort}` : ''})`
+}
+
 async function askJev($: EngineInterface, s: Settings, prompt: string): Promise<JevAnswers | null> {
   const key = s.apiKey || (await $.env.get('TYPESAFE_API_KEY'))
   if (!key) {
@@ -163,11 +212,14 @@ export const register: Register = (on, options) => {
   // What each turn runs on, fixed at its first request so every step of a turn shares one cache.
   const turns = new Map<string, { model: string; effort?: JevEffort }>()
 
+  // What each running turn adds to the log, written when it completes.
+  const openLogs = new Map<string, Omit<JevTurnLog, 'at' | 'reason'>>()
+
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'jev',
-      description: 'Jev model router: status, auto | suggest | off, pin <tier> [effort], unpin, stats',
-      argumentHint: '[auto|suggest|off|pin <tier> [effort]|unpin|stats]',
+      description: 'Jev model router: status, auto | suggest | off, pin <tier> [effort], unpin, stats, good | bad, report [days]',
+      argumentHint: '[auto|suggest|off|pin <tier> [effort]|unpin|stats|good|bad|report [days]]',
     })
     await refreshStatus($, settings)
     return next(e)
@@ -215,12 +267,16 @@ export const register: Register = (on, options) => {
 
     const run = await read($, runAtom)
     let chosen = turns.get(e.turnId)
-    if (!chosen && (await currentMode($, settings)) === 'auto') {
+    const isAuto = (await currentMode($, settings)) === 'auto'
+    let decided: JevDecision | undefined
+    let isKept = false
+    if (!chosen && isAuto) {
       // The same conversation, no compaction or /clear since: its cache is the one `run` wrote.
       const sameConversation = run !== null && e.messageCount >= run.messageCount
       if (pending) {
         const decision = pending
         pending = null
+        decided = decision
         let model = models[decision.tier]
         const from = run && sameConversation ? run.model : e.model
         if (tierRank(model) < tierRank(from)) {
@@ -239,6 +295,7 @@ export const register: Register = (on, options) => {
           if (!paysOff) {
             // Rewriting the cache for a cheaper model would cost more than it saves.
             model = from
+            isKept = true
             notice = `kept ${shortModel(from)}: cache`
             const keptTier = TIERS.find(tier => tier === shortModel(from))
             if (keptTier) await update($, lastAtom, () => ({ ...decision, tier: keptTier, note: '(cache)' }))
@@ -257,6 +314,21 @@ export const register: Register = (on, options) => {
         turns.set(e.turnId, chosen)
         if (turns.size > 50) turns.delete(turns.keys().next().value as string)
       }
+    }
+
+    // A turn left on the session's own model is not the router's doing: it stays out of the log.
+    if (isAuto && chosen && !openLogs.has(e.turnId)) {
+      openLogs.set(e.turnId, {
+        id: e.turnId,
+        model: chosen.model,
+        source: decided?.source ?? 'keep',
+        ...(decided ? { confidence: decided.confidence } : {}),
+        ...(isKept ? { isKept: true } : {}),
+        tokens: { steps: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 },
+        cost: 0,
+        opusCost: 0,
+      })
+      if (openLogs.size > 50) openLogs.delete(openLogs.keys().next().value as string)
     }
 
     const request = chosen ? { ...e, model: chosen.model, ...(chosen.effort ? { effort: chosen.effort } : {}) } : e
@@ -280,6 +352,35 @@ export const register: Register = (on, options) => {
       if (effort) updated.effort = effort
       return updated
     })
+    const open = openLogs.get(e.turnId)
+    if (usage && open) {
+      const isWarmSwitch =
+        run !== null && run.model !== usage.model && e.messageCount >= run.messageCount && now - run.at <= cacheTtlMs
+      const price = requestCost({
+        model: usage.model,
+        input: usage.input_tokens,
+        cacheRead: usage.cache_read_input_tokens,
+        cacheWrite: usage.cache_creation_input_tokens,
+        output: usage.output_tokens,
+        switchedContext: isWarmSwitch ? run.contextTokens : 0,
+        cacheTtlMs,
+      })
+      const effort = typeof request.effort === 'string' ? asEffort(request.effort, 'high') : undefined
+      openLogs.set(e.turnId, {
+        ...open,
+        model: usage.model,
+        ...(effort ? { effort } : {}),
+        tokens: {
+          steps: open.tokens.steps + 1,
+          input: open.tokens.input + usage.input_tokens,
+          cacheRead: open.tokens.cacheRead + usage.cache_read_input_tokens,
+          cacheWrite: open.tokens.cacheWrite + usage.cache_creation_input_tokens,
+          output: open.tokens.output + usage.output_tokens,
+        },
+        cost: open.cost + (price?.cost ?? 0),
+        opusCost: open.opusCost + (price?.opusCost ?? 0),
+      })
+    }
     if (usage) {
       await update($, statsAtom, stats => {
         const had = stats[usage.model] ?? { steps: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }
@@ -301,7 +402,19 @@ export const register: Register = (on, options) => {
   // Totals change with every request; redraw once the main loop's turn ends.
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
-    if (e.agentId === undefined) await refreshStatus($, settings)
+    if (e.agentId !== undefined) return done
+    const open = openLogs.get(e.turnId)
+    openLogs.delete(e.turnId)
+    // A turn that never got an answer from the API has nothing to evaluate.
+    if (open && open.tokens.steps > 0) {
+      try {
+        await logTurn($, { ...open, at: await $.clock.now(), reason: e.reason })
+      } catch (error) {
+        // A full or locked store must not disturb the turn.
+        $.ui.log(`jev-router: turn not logged: ${String(error)}`, { to: 'debug' })
+      }
+    }
+    await refreshStatus($, settings)
     return done
   })
 
@@ -321,6 +434,14 @@ export const register: Register = (on, options) => {
       await update($, pinAtom, () => pin)
       await refreshStatus($, settings)
       return { text: `jev-router pinned to ${tier}${effort ? ` · ${effort}` : ''} (Jev is not called while pinned)` }
+    }
+    if (verb === 'good' || verb === 'bad') return { text: await rateLastTurn($, verb) }
+    if (verb === 'report') {
+      const days = Number(rest[0] ?? 7)
+      if (!Number.isInteger(days) || days < 1 || days > LOG_DAYS) return { text: `Usage: /jev report [days, 1-${LOG_DAYS}]` }
+      const stored = await Promise.all(logKeys(await $.clock.now(), days).map(key => $.store.get(key)))
+      const turns = stored.flatMap(value => (Array.isArray(value) ? (value as JevTurnLog[]) : []))
+      return { text: report(turns, days, cfg.riskTolerance) }
     }
     if (verb === 'unpin') {
       await update($, pinAtom, () => null)

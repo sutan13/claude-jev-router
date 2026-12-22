@@ -45,6 +45,22 @@ Setelah mengedit file di folder ini, jalankan `/reload-plugins` di Claude Code.
 - `/jev auto` | `/jev suggest` | `/jev off`
 - `/jev pin opus high` — paksa model/effort (Jev tidak dipanggil), `/jev unpin`
 
+- `/jev good` | `/jev bad` — nilai jawaban terakhir (bisa diganti dengan mengetik ulang)
+- `/jev report` — laporan 7 hari terakhir; `/jev report 30` untuk 30 hari (maksimal 90)
+
+## Evaluasi
+Setiap giliran di mode `auto` yang modelnya diatur router dicatat di komputer kamu: waktu, model, effort, asal keputusan, keyakinan Jev, token,
+dan perkiraan biaya. **Isi prompt dan jawaban tidak dicatat**, dan catatan tidak dikirim ke mana pun. Catatan lebih
+dari 90 hari dihapus otomatis.
+
+`/jev report` menampilkan perkiraan biaya dibanding selalu memakai Opus, jumlah giliran dan penilaian per model, dan
+saran setelah ada minimal 5 penilaian untuk pilihan router. Cara membacanya:
+- Biaya dihitung dengan harga API dan jumlah token yang sama. Penulisan ulang cache karena pindah model dihitung sebagai
+  biaya router. Untuk paket langganan, anggap sebagai perbandingan kuota, bukan tagihan.
+- Hanya percakapan utama; subagent tidak dihitung.
+- Untuk uji banding, kerjakan tugas yang sama di sesi baru dengan `/jev pin opus`, lalu nilai keduanya. Penilaian
+  pilihan router dan hasil `pin` ditampilkan terpisah.
+
 ## Biaya Jev
 $0.042 per 1 juta token input (output gratis). ±500 token per prompt ≈ $0.00002.
 
